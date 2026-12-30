@@ -8,6 +8,7 @@
 // Deployed to: sdmc:/kaihen/plugins/ounce-control.nso
 
 #include <switch.h>
+#include <kaihen.h>
 #include <kaihen/plugin.h>
 
 #include <algorithm>
@@ -736,32 +737,6 @@ bool isDualSenseType(ControllerType t) noexcept {
     return t == ControllerType::DualSense || t == ControllerType::DualSenseEdge;
 }
 
-bool isNintendoBluetoothOui(const uint8_t bd_addr[6]) noexcept {
-    if (!bd_addr) {
-        return false;
-    }
-    static constexpr uint8_t kNintendoOuis[][3] = {
-        {0x00u, 0x1Eu, 0xA9u}, {0x00u, 0x22u, 0xAAu}, {0x00u, 0x24u, 0x1Eu},
-        {0x00u, 0x27u, 0x09u}, {0x04u, 0x03u, 0xD6u}, {0x2Cu, 0x10u, 0xC1u},
-        {0x34u, 0xAFu, 0x2Cu}, {0x40u, 0xD2u, 0x8Au}, {0x40u, 0xF4u, 0x07u},
-        {0x48u, 0xA5u, 0xE7u}, {0x58u, 0x2Fu, 0x40u}, {0x5Cu, 0x52u, 0x1Eu},
-        {0x60u, 0x6Bu, 0xFFu}, {0x70u, 0x48u, 0xF7u}, {0x78u, 0xA2u, 0xA0u},
-        {0x7Cu, 0xBBu, 0x8Au}, {0x8Cu, 0x56u, 0xC5u}, {0x94u, 0x58u, 0xCBu},
-        {0x98u, 0x41u, 0x5Cu}, {0x98u, 0xB6u, 0xE9u}, {0x98u, 0xE8u, 0xFAu},
-        {0xA4u, 0x38u, 0xCCu}, {0xA4u, 0x5Cu, 0x27u}, {0xA4u, 0xC0u, 0xE1u},
-        {0xB8u, 0x78u, 0x26u}, {0xB8u, 0x8Au, 0xECu}, {0xB8u, 0xAEu, 0x6Eu},
-        {0xCCu, 0x9Eu, 0x00u}, {0xCCu, 0xFBu, 0x65u}, {0xD8u, 0x6Bu, 0xF7u},
-        {0xDCu, 0x68u, 0xEBu}, {0xE0u, 0x0Cu, 0x7Fu}, {0xE0u, 0xE7u, 0x51u},
-        {0xE8u, 0x4Eu, 0xCEu},
-    };
-    for (const auto& oui : kNintendoOuis) {
-        if (bd_addr[0] == oui[0] && bd_addr[1] == oui[1] && bd_addr[2] == oui[2]) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool isZeroBdAddr(const uint8_t addr[6]) noexcept {
     for (size_t i = 0; i < 6; ++i) {
         if (addr[i] != 0) {
@@ -1025,6 +1000,7 @@ void logDebug(const char* fmt, ...) noexcept {
         return;
     }
     size_t len = static_cast<size_t>(std::min<int>(n, static_cast<int>(sizeof(line) - 2)));
+    maskBdAddrsInLogLine(line, len); // People post debug.log publicly
     line[len++] = '\n';
     line[len] = '\0';
 
@@ -7768,11 +7744,7 @@ Result performBleSmpBonding(const uint8_t host_bd_addr[6],
                             got_id_info = true;
                             ++rx_id_count;
                         }
-                        logDebug("bleSmp: phase3 captured peer IRK (0x%02x%02x..%02x%02x)",
-                                 static_cast<unsigned>(peer_irk_le[0]),
-                                 static_cast<unsigned>(peer_irk_le[1]),
-                                 static_cast<unsigned>(peer_irk_le[14]),
-                                 static_cast<unsigned>(peer_irk_le[15]));
+                        logDebug("bleSmp: phase3 captured peer IRK");
                     }
                 } else if (rx[0] == smp::kOpIdentityAddrInfo && n >= 8u) {
                     uint8_t id_at = 0u;
@@ -7844,6 +7816,23 @@ Result performBleSmpBonding(const uint8_t host_bd_addr[6],
 
     if (shouldExit(g_ctx) || isPscSleeping()) {
         return MAKERESULT(Module_Libnx, LibnxError_Timeout);
+    }
+
+    // The peer chooses the identity address it sends (SMP 0x09), and the key table is indexed by it.
+    // Refuse a Nintendo address (would replace a Joy-Con's key, again at every boot from
+    // ble_bonds.bin) and the address of another controller that is connected now.
+    bool identity_ok = !isNintendoBluetoothOui(resolved_bd_addr);
+    if (identity_ok) {
+        mutexLock(&g_ctx.lock);
+        const int owner = findPlayerByBdAddrLocked(g_ctx, resolved_bd_addr);
+        identity_ok = (owner < 0 || g_ctx.players[owner].ble_conn_id == conn_id);
+        mutexUnlock(&g_ctx.lock);
+    }
+    if (!identity_ok) {
+        logDebug("bleSmp: REFUSED identity %02x:%02x:%02x:%02x:%02x:%02x (belongs to another controller)",
+                 resolved_bd_addr[0], resolved_bd_addr[1], resolved_bd_addr[2],
+                 resolved_bd_addr[3], resolved_bd_addr[4], resolved_bd_addr[5]);
+        return MAKERESULT(Module_Libnx, LibnxError_BadInput);
     }
 
     BleBondRecord rec{};
@@ -8158,7 +8147,9 @@ Result performWirelessBtPairing(BridgeContext& ctx,
         if (R_SUCCEEDED(pop_rc)) {
             const uint32_t clamped = std::min<uint32_t>(ble_count, 4u);
             for (uint32_t i = 0; i < clamped; ++i) {
+                // Never bond a Nintendo address over BLE: its key would replace the Joy-Con's own.
                 if (!isZeroBdAddr(scratch.ble_entries[i].bd_addr) &&
+                    !isNintendoBluetoothOui(scratch.ble_entries[i].bd_addr) &&
                     !isAlreadyConnectedAddr(scratch.ble_entries[i].bd_addr)) {
                     ControllerType t = classifyBleController(scratch.ble_entries[i], pokeball_enabled);
                     if (t == ControllerType::None && fallback_type != ControllerType::None) {
@@ -8289,7 +8280,7 @@ Result performWirelessBtPairing(BridgeContext& ctx,
                                  entry.bd_addr[4], entry.bd_addr[5],
                                  packed_cod[0], packed_cod[1], packed_cod[2],
                                  static_cast<unsigned>(entry.has_name),
-                                 entry_name,
+                                 (t != ControllerType::None) ? entry_name : "<not a controller>",
                                  static_cast<unsigned>(t));
                     }
                     // Cancel a pending nameless CoD candidate if its real EIR/Remote Name reveals a Nintendo pad
@@ -9374,6 +9365,10 @@ Result performWirelessBtPairing(BridgeContext& ctx,
 // kaiHEN PluginService Scalar IPC Command Handler (Cmd 0..12, <= 64B Payloads)
 // ============================================================================
 
+// Hardware commands are refused until the system version has been checked, and for good if it is not
+// supported.
+std::atomic<bool> g_firmware_blocked{true};
+
 Result handlePluginCommand(u32 command_id,
                            const void* input,
                            size_t input_size,
@@ -9385,6 +9380,10 @@ Result handlePluginCommand(u32 command_id,
         return MAKERESULT(Module_Libnx, LibnxError_BadInput);
     }
     *output_size = 0;
+
+    if (g_firmware_blocked.load(std::memory_order_acquire) && isHardwarePluginCommand(command_id)) {
+        return MAKERESULT(Module_Libnx, LibnxError_IncompatSysVer);
+    }
 
     switch (static_cast<Ps5PluginCommand>(command_id)) {
         case Ps5PluginCommand::GetStatus: {
@@ -10414,6 +10413,14 @@ void loadPersistedStateFromSdBeforeService(BridgeContext& ctx) noexcept {
 
     if (cfg_migrated_v1) {
         cfg_mig_rc = saveConfigToSd(loaded_cfg);
+    }
+    if (ble_bonds_loaded) {
+        const uint16_t dropped = removeNintendoBleBonds(g_load_bonds_scratch);
+        if (dropped != 0u) {
+            const Result drop_rc = saveBleBondsToSd(g_load_bonds_scratch);
+            logDebug("init: dropped %u BLE bond(s) under a Nintendo address save_rc=0x%08x",
+                     static_cast<unsigned>(dropped), drop_rc);
+        }
     }
     if (ble_bonds_migrated_v2 && g_load_bonds_scratch.count > 0u) {
         ble_bonds_mig_rc = saveBleBondsToSd(g_load_bonds_scratch);
@@ -13834,9 +13841,77 @@ void bridgeMainLoop(BridgeContext& ctx, Handle exit_event) noexcept {
     }
 }
 
+constexpr size_t kPluginMainStackSize = 0x10000;
+
+// Reads the system version from set:sys, or from HEN's own set:sys session if SM refuses it.
+Result readFirmwareVersion(SetSysFirmwareVersion& out) noexcept {
+    Result rc = setsysInitialize();
+    if (R_SUCCEEDED(rc)) {
+        rc = setsysGetFirmwareVersion(&out);
+        setsysExit();
+        if (R_SUCCEEDED(rc)) {
+            return rc;
+        }
+    }
+
+    ps5::ipc::ScopedService ro{};
+    ps5::ipc::ScopedService hen{};
+    ps5::ipc::ScopedService settings{};
+    rc = smGetService(ro.get(), "ldr:ro");
+    if (R_SUCCEEDED(rc)) {
+        rc = kaihenAttachProcess(ro.get());
+    }
+    if (R_SUCCEEDED(rc)) {
+        rc = kaihenOpenHomebrewSession(ro.get(), hen.get());
+    }
+    Handle session = INVALID_HANDLE;
+    if (R_SUCCEEDED(rc)) {
+        rc = henGetSettingsSession(hen.get(), &session);
+    }
+    if (R_SUCCEEDED(rc)) {
+        serviceCreate(settings.get(), session);
+        SfDispatchParams disp{};
+        disp.buffer_attrs.attr0 = SfBufferAttr_FixedSize | SfBufferAttr_HipcPointer | SfBufferAttr_Out;
+        disp.buffers[0] = SfBuffer{&out, sizeof(out)};
+        rc = serviceDispatchImpl(settings.get(), 4, nullptr, 0, nullptr, 0, disp); // GetFirmwareVersion2
+    }
+    return rc;
+}
+
+bool isAnyFirmwareAllowedByUser() noexcept {
+    bool found = false;
+    if (R_SUCCEEDED(fsInitialize())) {
+        FsFileSystem sd{};
+        if (R_SUCCEEDED(fsOpenSdCardFileSystem(&sd))) {
+            FsDirEntryType type{};
+            found = R_SUCCEEDED(fsFsGetEntryType(&sd, kAllowAnyFirmwarePath, &type));
+            fsFsClose(&sd);
+        }
+        fsExit();
+    }
+    return found;
+}
+
+bool isFirmwareAllowed() noexcept {
+    SetSysFirmwareVersion fw{};
+    const Result rc = readFirmwareVersion(fw);
+    if (R_FAILED(rc)) {
+        // Do not lock people out because a version query failed: behave as before this check.
+        logDebug("fw: version unknown rc=0x%08x -> continuing", rc);
+        return true;
+    }
+    const bool supported = isSupportedFirmware(fw.major, fw.minor, fw.micro);
+    const bool forced = !supported && isAnyFirmwareAllowedByUser();
+    logDebug("fw: %u.%u.%u supported=%d forced=%d%s",
+             static_cast<unsigned>(fw.major), static_cast<unsigned>(fw.minor),
+             static_cast<unsigned>(fw.micro), supported ? 1 : 0, forced ? 1 : 0,
+             (supported || forced) ? "" : " -> bridge stays idle");
+    return supported || forced;
+}
+
 } // namespace
 
-int main() {
+int pluginMain(void*) {
     Handle ready_event = INVALID_HANDLE;
     Handle control_session = INVALID_HANDLE;
 
@@ -13877,6 +13952,24 @@ int main() {
     // bootstrap.bin's 5-second ready_event deadline, before BT/HID/SD setup runs.
     svcSignalEvent(ready_event);
 
+    // After ready_event: reading the version may call HEN, which waits for ready_event first.
+    if (!isFirmwareAllowed()) {
+        // Touch no system service. Stay loaded so the app can say why nothing works.
+        mutexLock(&g_ctx.lock);
+        g_ctx.global_state_flags |= StatusFlags::kUnsupportedFirmware;
+        mutexUnlock(&g_ctx.lock);
+        resetDebugLog();
+        flushDeferredLogs();
+        (void)svcWaitSynchronizationSingle(exit_event, UINT64_MAX);
+        g_ctx.running.store(false, std::memory_order_release);
+        pluginServiceStop(&service);
+        g_ctx.exit_event = INVALID_HANDLE;
+        pluginRuntimeExit();
+        return 0;
+    }
+
+    g_firmware_blocked.store(false, std::memory_order_release);
+
     initBridgeServices(g_ctx);
     bridgeMainLoop(g_ctx, exit_event);
 
@@ -13888,4 +13981,9 @@ int main() {
     shutdownBridgeServices(g_ctx);
     pluginRuntimeExit();
     return 0;
+}
+
+int main() {
+    // kaiHEN starts plugins on an 8 KiB stack; BLE setup alone needs more than that.
+    return pluginRunWithStack(pluginMain, nullptr, kPluginMainStackSize);
 }

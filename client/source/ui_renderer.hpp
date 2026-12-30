@@ -5378,6 +5378,8 @@ inline void renderUiFrame(uint32_t* fb, uint32_t stride_px, const UiGeometry& g,
 
     if (!plug.plugin_open) {
         drawHeaderBadge(fb, stride_px, rx, 20, "Service Offline", true, kColRed);
+    } else if ((st.state_flags & ps5::StatusFlags::kUnsupportedFirmware) != 0u) {
+        drawHeaderBadge(fb, stride_px, rx, 20, "Unsupported Firmware", true, kColRed);
     }
 
     // 3. Body Content: Controller Test, System, OR Two-Column Pair / Tuning / Remap + Live Stage & Tooltip

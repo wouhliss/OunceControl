@@ -802,6 +802,10 @@ void triggerUsbPair(Framebuffer& fb, const UiGeometry& geom,
         app.setBanner(false, "Cannot pair: OunceControl service is offline.");
         return;
     }
+    if ((app.status.state_flags & ps5::StatusFlags::kUnsupportedFirmware) != 0u) {
+        app.setBanner(false, "OunceControl is idle: it supports system version 23.0.1 only.");
+        return;
+    }
 
     app.pairing_busy = true;
     app.pairing_mode = PairingMode::UsbCable;
@@ -840,6 +844,10 @@ void triggerBtPair(Framebuffer& fb, const UiGeometry& geom,
                    Ps5PluginClient& client, AppState& app) noexcept {
     if (!client.isPluginOpen()) {
         app.setBanner(false, "Cannot pair: OunceControl service is offline.");
+        return;
+    }
+    if ((app.status.state_flags & ps5::StatusFlags::kUnsupportedFirmware) != 0u) {
+        app.setBanner(false, "OunceControl is idle: it supports system version 23.0.1 only.");
         return;
     }
 

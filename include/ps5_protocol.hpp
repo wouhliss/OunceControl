@@ -2442,6 +2442,112 @@ inline bool validateBleBondFile(const BleBondFile& file) noexcept {
     return true;
 }
 
+// True if bd_addr starts with a prefix registered to Nintendo (IEEE OUI registry).
+inline bool isNintendoBluetoothOui(const uint8_t bd_addr[6]) noexcept {
+    if (!bd_addr) {
+        return false;
+    }
+    static constexpr uint8_t kNintendoOuis[][3] = {
+        {0x00u, 0x09u, 0xBFu}, {0x00u, 0x16u, 0x56u}, {0x00u, 0x17u, 0xABu},
+        {0x00u, 0x19u, 0x1Du}, {0x00u, 0x19u, 0xFDu}, {0x00u, 0x1Au, 0xE9u},
+        {0x00u, 0x1Bu, 0x7Au}, {0x00u, 0x1Bu, 0xEAu}, {0x00u, 0x1Cu, 0xBEu},
+        {0x00u, 0x1Du, 0xBCu}, {0x00u, 0x1Eu, 0x35u}, {0x00u, 0x1Eu, 0xA9u},
+        {0x00u, 0x1Fu, 0x32u}, {0x00u, 0x1Fu, 0xC5u}, {0x00u, 0x21u, 0x47u},
+        {0x00u, 0x21u, 0xBDu}, {0x00u, 0x22u, 0x4Cu}, {0x00u, 0x22u, 0xAAu},
+        {0x00u, 0x22u, 0xD7u}, {0x00u, 0x23u, 0x31u}, {0x00u, 0x23u, 0xCCu},
+        {0x00u, 0x24u, 0x1Eu}, {0x00u, 0x24u, 0x44u}, {0x00u, 0x24u, 0xF3u},
+        {0x00u, 0x25u, 0xA0u}, {0x00u, 0x26u, 0x59u}, {0x00u, 0x27u, 0x09u},
+        {0x04u, 0x03u, 0xD6u}, {0x18u, 0x2Au, 0x7Bu}, {0x1Cu, 0x45u, 0x86u},
+        {0x20u, 0x0Bu, 0xCFu}, {0x2Cu, 0x10u, 0xC1u}, {0x34u, 0x2Fu, 0xBDu},
+        {0x34u, 0xAFu, 0x2Cu}, {0x40u, 0xD2u, 0x8Au}, {0x40u, 0xF4u, 0x07u},
+        {0x48u, 0xA5u, 0xE7u}, {0x58u, 0x2Fu, 0x40u}, {0x58u, 0xB0u, 0x3Eu},
+        {0x58u, 0xBDu, 0xA3u}, {0x5Cu, 0x0Cu, 0xE6u}, {0x5Cu, 0x52u, 0x1Eu},
+        {0x60u, 0x6Bu, 0xFFu}, {0x64u, 0xB5u, 0xC6u}, {0x70u, 0x2Cu, 0x09u},
+        {0x70u, 0x48u, 0xF7u}, {0x70u, 0xF0u, 0x88u}, {0x74u, 0x84u, 0x69u},
+        {0x74u, 0xF9u, 0xCAu}, {0x78u, 0x20u, 0xA5u}, {0x78u, 0xA2u, 0xA0u},
+        {0x7Cu, 0xBBu, 0x8Au}, {0x80u, 0xD2u, 0xE5u}, {0x8Cu, 0x56u, 0xC5u},
+        {0x8Cu, 0xCDu, 0xE8u}, {0x94u, 0x58u, 0xCBu}, {0x98u, 0x41u, 0x5Cu},
+        {0x98u, 0xB6u, 0xE9u}, {0x98u, 0xE8u, 0xFAu}, {0x9Cu, 0xE6u, 0x35u},
+        {0xA4u, 0x38u, 0xCCu}, {0xA4u, 0x5Cu, 0x27u}, {0xA4u, 0xC0u, 0xE1u},
+        {0xB8u, 0x78u, 0x26u}, {0xB8u, 0x8Au, 0xECu}, {0xB8u, 0xAEu, 0x6Eu},
+        {0xBCu, 0x9Eu, 0xBBu}, {0xBCu, 0xCEu, 0x25u}, {0xCCu, 0x5Bu, 0x31u},
+        {0xCCu, 0x9Eu, 0x00u}, {0xCCu, 0xFBu, 0x65u}, {0xD0u, 0x55u, 0x09u},
+        {0xD4u, 0xF0u, 0x57u}, {0xD8u, 0x6Bu, 0xF7u}, {0xDCu, 0x68u, 0xEBu},
+        {0xE0u, 0x0Cu, 0x7Fu}, {0xE0u, 0xE7u, 0x51u}, {0xE0u, 0xF6u, 0xB5u},
+        {0xE8u, 0x4Eu, 0xCEu}, {0xE8u, 0xA0u, 0xCDu}, {0xE8u, 0xDAu, 0x20u},
+        {0xECu, 0xC4u, 0x0Du},
+    };
+    for (const auto& oui : kNintendoOuis) {
+        if (bd_addr[0] == oui[0] && bd_addr[1] == oui[1] && bd_addr[2] == oui[2]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Drops BLE bonds stored under a Nintendo address. The console's own Joy-Con / Pro Controller keys
+// live in the same MAC-keyed table, so restoring such a bond at boot would overwrite them.
+// Returns the number of records removed.
+inline uint16_t removeNintendoBleBonds(BleBondFile& file) noexcept {
+    const uint16_t count = std::min<uint16_t>(file.count, static_cast<uint16_t>(kMaxBleBondRecords));
+    uint16_t kept = 0u;
+    for (uint16_t i = 0u; i < count; ++i) {
+        if (isNintendoBluetoothOui(file.records[i].ltk_record.bd_addr)) {
+            continue;
+        }
+        if (kept != i) {
+            file.records[kept] = file.records[i];
+        }
+        ++kept;
+    }
+    for (uint16_t i = kept; i < count; ++i) {
+        file.records[i] = BleStoredBond{};
+    }
+    file.count = kept;
+    file.crc32 = computeBleBondFileCrc32(file);
+    return static_cast<uint16_t>(count - kept);
+}
+
+// Masks bytes 4 and 5 of every colon-separated Bluetooth address in a log line:
+// "98:b6:e9:12:34:56" -> "98:b6:e9:xx:xx:56". Vendor prefix and last byte stay so a controller can
+// still be followed through the log. Addresses cut off at the end of the line are masked too.
+inline void maskBdAddrsInLogLine(char* line, size_t len) noexcept {
+    if (!line) {
+        return;
+    }
+    const auto isHex = [](char c) noexcept {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    };
+    size_t i = 0u;
+    while (i < len) {
+        if (!isHex(line[i]) || (i > 0u && isHex(line[i - 1u]))) {
+            ++i;
+            continue;
+        }
+        size_t pos = i;
+        size_t groups = 0u;
+        while (pos + 2u <= len && isHex(line[pos]) && isHex(line[pos + 1u])) {
+            ++groups;
+            pos += 2u;
+            if (groups == 6u || pos >= len || line[pos] != ':') {
+                break;
+            }
+            ++pos;
+        }
+        if (groups >= 4u) {
+            line[i + 9u] = 'x';
+            line[i + 10u] = 'x';
+            if (groups >= 5u) {
+                line[i + 12u] = 'x';
+                line[i + 13u] = 'x';
+            }
+            i = pos;
+        } else {
+            ++i;
+        }
+    }
+}
+
 inline uint32_t computeBleBondStoreV2Crc32(const BleBondStoreV2& file) noexcept {
     return computeCrc32(reinterpret_cast<const uint8_t*>(&file),
                         offsetof(BleBondStoreV2, crc32));
@@ -9646,6 +9752,19 @@ inline gamepad::dsp::HapticsConfig makeHapticsDspConfig(gamepad::dsp::ActuatorKi
 }
 
 // ============================================================================
+// Supported system versions
+// ============================================================================
+
+// The bt:sys / btp:dbg / usb:hs / hid:dbg command numbers and layouts in sw2_ipc.hpp were taken from
+// this version. Add a version here only after checking them against it.
+inline constexpr bool isSupportedFirmware(uint8_t major, uint8_t minor, uint8_t micro) noexcept {
+    return major == 23u && minor == 0u && micro == 1u;
+}
+
+// An empty file here makes the plugin run on any version (for people porting it to a new one).
+inline constexpr const char* kAllowAnyFirmwarePath = "/kaihen/controllers/allow_any_firmware";
+
+// ============================================================================
 // kaiHEN Plugin IPC Command IDs & Payloads (All <= 64B KAIHEN_PLUGIN_MESSAGE_SIZE)
 // ============================================================================
 
@@ -9667,6 +9786,22 @@ enum class Ps5PluginCommand : uint32_t {
     GetPlayerTrackpad    = 14, // in: Ps5PlayerSlotRequest (4B) -> out: Ps5TrackpadTelemetryReply (24B)
 };
 
+// Commands that reach Bluetooth, USB or HID. Refused while the bridge is idle on an unsupported
+// version; status and settings commands keep working.
+inline constexpr bool isHardwarePluginCommand(uint32_t command_id) noexcept {
+    switch (static_cast<Ps5PluginCommand>(command_id)) {
+        case Ps5PluginCommand::PairUsbCable:
+        case Ps5PluginCommand::PairWirelessBt:
+        case Ps5PluginCommand::PushRumbleFloats:
+        case Ps5PluginCommand::DisconnectController:
+        case Ps5PluginCommand::SwapPlayerSlots:
+        case Ps5PluginCommand::ClearSavedBonds:
+            return true;
+        default:
+            return false;
+    }
+}
+
 namespace StatusFlags {
 inline constexpr uint32_t kBtReady            = 1u << 0;
 inline constexpr uint32_t kHdlsReady          = 1u << 1;
@@ -9682,6 +9817,7 @@ inline constexpr uint32_t kProfileOverride        = 1u << 10; // Dedicated BD_AD
 inline constexpr uint32_t kPokeBallBridgeEnabled  = 1u << 11; // Poke Ball Plus (Palma) Bonus Bridge opt-in active
 inline constexpr uint32_t kHasXboxElitePaddles    = 1u << 12; // Xbox Elite 1 or 2 with live P1-P4 rear paddles
 inline constexpr uint32_t kIsXboxElite2           = 1u << 13; // Xbox Elite Series 2 (vs Elite 1; enables Elite 2 default remap)
+inline constexpr uint32_t kUnsupportedFirmware    = 1u << 14; // Bridge is idle: system version is not supported
 } // namespace StatusFlags
 
 // Multi-player metadata indices inside Ps5StatusReply::reserved[0..3] (100% v1.x ABI compatible)

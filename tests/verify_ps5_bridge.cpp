@@ -9179,9 +9179,69 @@ void testLibGamepadDspIntegration() {
     }
 }
 
+void testHardeningPatches() {
+    using namespace ps5;
+    // --- Nintendo addresses must never enter the BLE bond table ---
+    const uint8_t joycon[6] = {0x98, 0xB6, 0xE9, 0x11, 0x22, 0x33};
+    const uint8_t newer_oui[6] = {0x64, 0xB5, 0xC6, 0x11, 0x22, 0x33};
+    const uint8_t xbox[6] = {0x44, 0x16, 0x22, 0x11, 0x22, 0x33};
+    CHECK(isNintendoBluetoothOui(joycon));
+    CHECK(isNintendoBluetoothOui(newer_oui));
+    CHECK(!isNintendoBluetoothOui(xbox));
+    CHECK(!isNintendoBluetoothOui(nullptr));
+
+    static BleBondFile bonds{};
+    bonds = BleBondFile{};
+    bonds.count = 3;
+    std::memcpy(bonds.records[0].ltk_record.bd_addr, joycon, 6);
+    std::memcpy(bonds.records[1].ltk_record.bd_addr, xbox, 6);
+    bonds.records[1].ltk_record.ltk[0] = 0x5A;
+    std::memcpy(bonds.records[2].ltk_record.bd_addr, newer_oui, 6);
+    bonds.crc32 = computeBleBondFileCrc32(bonds);
+    CHECK(removeNintendoBleBonds(bonds) == 2u);
+    CHECK(bonds.count == 1u);
+    CHECK(std::memcmp(bonds.records[0].ltk_record.bd_addr, xbox, 6) == 0);
+    CHECK(bonds.records[0].ltk_record.ltk[0] == 0x5A);
+    CHECK(!hasNonZeroBdAddr(bonds.records[1].ltk_record.bd_addr));
+    CHECK(validateBleBondFile(bonds));
+    CHECK(removeNintendoBleBonds(bonds) == 0u);
+    CHECK(validateBleBondFile(bonds));
+
+    // --- debug.log address masking ---
+    auto masked = [](const char* in, const char* want) {
+        char buf[160]{};
+        std::snprintf(buf, sizeof(buf), "%s", in);
+        maskBdAddrsInLogLine(buf, std::strlen(buf));
+        return std::strcmp(buf, want) == 0;
+    };
+    CHECK(masked("disc mac=98:b6:e9:12:34:56 t=2", "disc mac=98:b6:e9:xx:xx:56 t=2"));
+    CHECK(masked("host=01:02:03:04:05:06(t0) peer=AA:BB:CC:DD:EE:FF(t1)",
+                 "host=01:02:03:xx:xx:06(t0) peer=AA:BB:CC:xx:xx:FF(t1)"));
+    CHECK(masked("cut mac=98:b6:e9:12:34", "cut mac=98:b6:e9:xx:xx"));
+    CHECK(masked("cut mac=98:b6:e9:12:3", "cut mac=98:b6:e9:xx:3"));
+    CHECK(masked("t=12:34:56 rc=0x0007e8ec st=0x0c", "t=12:34:56 rc=0x0007e8ec st=0x0c"));
+    CHECK(masked("[01 7f 80 00 1a]", "[01 7f 80 00 1a]"));
+    CHECK(masked("", ""));
+    maskBdAddrsInLogLine(nullptr, 4u);
+
+    // --- System version gate ---
+    CHECK(isSupportedFirmware(23, 0, 1));
+    CHECK(!isSupportedFirmware(23, 0, 0));
+    CHECK(!isSupportedFirmware(23, 5, 0));
+    CHECK(!isSupportedFirmware(23, 6, 0));
+    CHECK(!isSupportedFirmware(0, 0, 0));
+    CHECK(isHardwarePluginCommand(static_cast<uint32_t>(Ps5PluginCommand::PairUsbCable)));
+    CHECK(isHardwarePluginCommand(static_cast<uint32_t>(Ps5PluginCommand::PairWirelessBt)));
+    CHECK(isHardwarePluginCommand(static_cast<uint32_t>(Ps5PluginCommand::ClearSavedBonds)));
+    CHECK(!isHardwarePluginCommand(static_cast<uint32_t>(Ps5PluginCommand::GetStatus)));
+    CHECK(!isHardwarePluginCommand(static_cast<uint32_t>(Ps5PluginCommand::SetConfig)));
+    CHECK((StatusFlags::kUnsupportedFirmware & 0xFFFFu) != 0u); // Survives Ps5PlayerSummary's u16
+}
+
 } // namespace
 
 int main() {
+    testHardeningPatches();
     testStructLayouts();
     testDualSenseCrc32();
     testHidReportRingParser();
