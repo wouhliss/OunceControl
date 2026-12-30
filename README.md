@@ -102,6 +102,6 @@ Use **`L` / `R`** (or touch) to switch tabs, and **`ZL` / `ZR`** to switch betwe
 
 ## Building
 
-Every push to `main` is built with the current Switch 2 devkit and the latest kaiHEN release by the [Build workflow](.github/workflows/build.yml). Open the run and download **`OunceControl-kaiHEN`**: it unzips straight to the root of the SD card.
+Every push to `main` is built with the latest libounce and kaiHEN releases by the [Build workflow](.github/workflows/build.yml). Open the run and download **`OunceControl-kaiHEN`**: it unzips straight to the root of the SD card.
 
 To publish a release, set `APP_VERSION` in the [`Makefile`](Makefile), commit, then push the matching tag (`v1.0.2` for `1.0.2`). The [Release workflow](.github/workflows/release.yml) refuses a tag that doesn't match.

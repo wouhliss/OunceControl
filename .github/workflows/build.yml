@@ -28,27 +28,31 @@ jobs:
       - name: Test
         run: make test
 
-      # The devkit's own image: devkitA64, libounce and the Switch 2 portlibs, all current.
-      - name: Build the Switch 2 devkit image
-        run: docker build -t ounce-devkit https://github.com/ouncebrew/ounce-devkit.git
-
-      # The devkit packages an older libkaihen than the newest kaiHEN release, and the plugin needs
-      # pluginRunWithStack() from kaiHEN 1.0.0 or later: build it from that release's source.
-      - name: Get latest libkaihen
+      # Always the newest releases, like the PS5 SDK in AnyController. libkaihen is built from kaiHEN's
+      # source: its packaged version can be older, and the plugin needs pluginRunWithStack() from
+      # kaiHEN 1.0.0 or later.
+      - name: Download latest libounce and libkaihen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          LIBOUNCE_VERSION=$(gh release view -R ouncebrew/libounce --json tagName -q .tagName)
           KAIHEN_VERSION=$(gh release view -R ouncebrew/kaihen --json tagName -q .tagName)
-          echo "::notice::kaiHEN $KAIHEN_VERSION"
+          echo "::notice::libounce $LIBOUNCE_VERSION, kaiHEN $KAIHEN_VERSION"
+          gh release download "$LIBOUNCE_VERSION" -R ouncebrew/libounce -D "$RUNNER_TEMP/libounce" \
+            -p 'libounce-*.pkg.tar.zst' -p 'libounce-*.pkg.tar.zst.sha256'
+          (cd "$RUNNER_TEMP/libounce" && sha256sum -c ./*.sha256)
           git clone -q --depth 1 --branch "$KAIHEN_VERSION" \
             https://github.com/ouncebrew/kaihen.git "$RUNNER_TEMP/kaihen"
 
+      # devkitPro's own image has the compiler. Their package server refuses some GitHub runners, so
+      # nothing here downloads from it.
       - name: Build
         run: |
-          docker run --rm -v "$PWD:/src" -v "$RUNNER_TEMP/kaihen:/kaihen" -w /src ounce-devkit \
+          docker run --rm -v "$PWD:/src" -v "$RUNNER_TEMP:/deps" -w /src devkitpro/devkita64:latest \
             sh -ec '
+              dkp-pacman -U --noconfirm /deps/libounce/*.pkg.tar.zst
               dkp-pacman -Q devkitA64 libounce
-              make -C /kaihen/libkaihen install
+              make -C /deps/kaihen/libkaihen install
               make stage-sd
             '
           ls -l dist/switch/ounce-control.nro dist/kaihen/plugins/ounce-control.nso \
