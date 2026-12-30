@@ -9190,6 +9190,11 @@ void testHardeningPatches() {
     CHECK(!isNintendoBluetoothOui(xbox));
     CHECK(!isNintendoBluetoothOui(nullptr));
 
+    CHECK(!mayPairBleDevice(joycon, ControllerType::GenericBleGamepad));
+    CHECK(!mayPairBleDevice(joycon, ControllerType::XboxBle));
+    CHECK(mayPairBleDevice(joycon, ControllerType::PokeBallPlus));
+    CHECK(mayPairBleDevice(xbox, ControllerType::XboxBle));
+
     static BleBondFile bonds{};
     bonds = BleBondFile{};
     bonds.count = 3;

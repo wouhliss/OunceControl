@@ -2485,7 +2485,16 @@ inline bool isNintendoBluetoothOui(const uint8_t bd_addr[6]) noexcept {
     return false;
 }
 
-// Drops BLE bonds stored under a Nintendo address. The console's own Joy-Con / Pro Controller keys
+// Whether OunceControl itself may pair this BLE device from its "Pair Wirelessly" scan. The console
+// pairs and connects Joy-Con and Pro Controllers on its own, without asking OunceControl, so a "no"
+// here never affects them. The Poke Ball Plus is a Nintendo device that OunceControl does pair; it
+// has no key to store.
+inline bool mayPairBleDevice(const uint8_t bd_addr[6], ControllerType type) noexcept {
+    return type == ControllerType::PokeBallPlus || !isNintendoBluetoothOui(bd_addr);
+}
+
+// Drops BLE bonds stored under a Nintendo address. Changes OunceControl's own list only: the
+// console's pairings are not touched. The console's own Joy-Con / Pro Controller keys
 // live in the same MAC-keyed table, so restoring such a bond at boot would overwrite them.
 // Returns the number of records removed.
 inline uint16_t removeNintendoBleBonds(BleBondFile& file) noexcept {

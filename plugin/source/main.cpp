@@ -8147,9 +8147,7 @@ Result performWirelessBtPairing(BridgeContext& ctx,
         if (R_SUCCEEDED(pop_rc)) {
             const uint32_t clamped = std::min<uint32_t>(ble_count, 4u);
             for (uint32_t i = 0; i < clamped; ++i) {
-                // Never bond a Nintendo address over BLE: its key would replace the Joy-Con's own.
                 if (!isZeroBdAddr(scratch.ble_entries[i].bd_addr) &&
-                    !isNintendoBluetoothOui(scratch.ble_entries[i].bd_addr) &&
                     !isAlreadyConnectedAddr(scratch.ble_entries[i].bd_addr)) {
                     ControllerType t = classifyBleController(scratch.ble_entries[i], pokeball_enabled);
                     if (t == ControllerType::None && fallback_type != ControllerType::None) {
@@ -8161,7 +8159,8 @@ Result performWirelessBtPairing(BridgeContext& ctx,
                             t = fallback_type;
                         }
                     }
-                    if (t != ControllerType::None) {
+                    if (t != ControllerType::None &&
+                        mayPairBleDevice(scratch.ble_entries[i].bd_addr, t)) {
                         char ble_adv_name[64]{};
                         const size_t adv_len =
                             std::min<size_t>(scratch.ble_entries[i].adv_data_len, sizeof(scratch.ble_entries[i].adv_data));
