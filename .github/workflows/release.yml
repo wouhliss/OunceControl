@@ -77,8 +77,12 @@ jobs:
 
             ## Install
 
-            Needs system version 23.0.1 and the latest kaiHEN. Extract `OunceControl-kaiHEN.zip` to the
-            root of the SD card, start kaiHEN, then open `ounce-control.nro` from hbmenu.
+            Needs system version 23.0.1 and kaiHEN 20261208.1 or later. Extract `OunceControl-kaiHEN.zip`
+            to the root of the SD card, merging the folders, restart the console and start kaiHEN. Then
+            open `ounce-control.nro` from hbmenu.
             The `.nro` alone is only the settings app: controllers need the plugin from the zip.
+
+            **Don't use it with games run from a USB drive** (nx2-flow): looking for wired controllers makes
+            the nx2 fork of kaiHEN let go of the drive, and the game can crash. SD card games are fine.
 
             Verify your download against `SHA256SUMS`.

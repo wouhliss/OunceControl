@@ -68,7 +68,7 @@ endif
 
 APP_TITLE       := OunceControl
 APP_AUTHOR      := OunceControl
-APP_VERSION     := 1.0.1
+APP_VERSION     := 1.0.2-beta.1
 
 ifneq ($(strip $(DEVKITPRO)),)
 MTP_FLAG        := $(shell $(PREFIX)g++ -mtp=soft -x c -c /dev/null -o /dev/null 2>/dev/null && echo -mtp=soft)

@@ -89,6 +89,7 @@ Use **`L` / `R`** (or touch) to switch tabs, and **`ZL` / `ZR`** to switch betwe
 ## Good to Know & Troubleshooting
 
 - **Supported system version:** 23.0.1 only. On any other version the plugin stays idle and the app shows **Unsupported Firmware**. If you are porting it, create an empty file `sdmc:/kaihen/controllers/allow_any_firmware` to run it anyway.
+- **Games on a USB drive (nx2-flow):** don't use OunceControl with them for now. Looking for wired controllers makes the nx2 fork of kaiHEN let go of the drive, and the running game can crash. Games on the SD card are not affected.
 - **Sharing files:** `debug.log` hides part of every Bluetooth address and is fine to post. Never share `ble_bonds.bin` or `classic_bonds.bin`: they hold your controllers' pairing keys.
 - **Retail game rumble:** Vibration works in homebrew apps and **Test Vibration**, but retail Switch 2 game rumble does not work right now due to a kaiHEN limitation.
 - **Waking the Switch 2 from sleep:** Third-party Bluetooth controllers do not wake a sleeping Switch 2. This is intentionally disabled so your official Joy-Con 2, Pro Controller 2, and 8BitDo controllers keep waking the console normally. Wake the Switch 2 with the power button or a Joy-Con, and your paired controllers will reconnect automatically.
