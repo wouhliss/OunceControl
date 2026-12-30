@@ -32,25 +32,23 @@ jobs:
       - name: Build the Switch 2 devkit image
         run: docker build -t ounce-devkit https://github.com/ouncebrew/ounce-devkit.git
 
-      # The devkit can ship an older libkaihen than the newest kaiHEN release, and the plugin needs
-      # pluginRunWithStack() from kaiHEN 1.0.0 or later.
-      - name: Download latest libkaihen
+      # The devkit packages an older libkaihen than the newest kaiHEN release, and the plugin needs
+      # pluginRunWithStack() from kaiHEN 1.0.0 or later: build it from that release's source.
+      - name: Get latest libkaihen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           KAIHEN_VERSION=$(gh release view -R ouncebrew/kaihen --json tagName -q .tagName)
           echo "::notice::kaiHEN $KAIHEN_VERSION"
-          gh release download "$KAIHEN_VERSION" -R ouncebrew/kaihen -D "$RUNNER_TEMP/libkaihen" \
-            -p 'libkaihen-*.pkg.tar.zst' -p 'libkaihen-*.pkg.tar.zst.sha256'
-          cd "$RUNNER_TEMP/libkaihen"
-          sha256sum -c ./*.sha256
+          git clone -q --depth 1 --branch "$KAIHEN_VERSION" \
+            https://github.com/ouncebrew/kaihen.git "$RUNNER_TEMP/kaihen"
 
       - name: Build
         run: |
-          docker run --rm -v "$PWD:/src" -v "$RUNNER_TEMP/libkaihen:/libkaihen:ro" -w /src ounce-devkit \
+          docker run --rm -v "$PWD:/src" -v "$RUNNER_TEMP/kaihen:/kaihen" -w /src ounce-devkit \
             sh -ec '
-              dkp-pacman -U --noconfirm /libkaihen/*.pkg.tar.zst
-              dkp-pacman -Q devkitA64 libounce libkaihen
+              dkp-pacman -Q devkitA64 libounce
+              make -C /kaihen/libkaihen install
               make stage-sd
             '
           ls -l dist/switch/ounce-control.nro dist/kaihen/plugins/ounce-control.nso \
