@@ -1,0 +1,64 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+  # release.yml builds a tag with this same job.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build plugin and app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+
+      - name: Test
+        run: make test
+
+      # The devkit's own image: devkitA64, libounce and the Switch 2 portlibs, all current.
+      - name: Build the Switch 2 devkit image
+        run: docker build -t ounce-devkit https://github.com/ouncebrew/ounce-devkit.git
+
+      # The devkit can ship an older libkaihen than the newest kaiHEN release, and the plugin needs
+      # pluginRunWithStack() from kaiHEN 1.0.0 or later.
+      - name: Download latest libkaihen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          KAIHEN_VERSION=$(gh release view -R ouncebrew/kaihen --json tagName -q .tagName)
+          echo "::notice::kaiHEN $KAIHEN_VERSION"
+          gh release download "$KAIHEN_VERSION" -R ouncebrew/kaihen -D "$RUNNER_TEMP/libkaihen" \
+            -p 'libkaihen-*.pkg.tar.zst' -p 'libkaihen-*.pkg.tar.zst.sha256'
+          cd "$RUNNER_TEMP/libkaihen"
+          sha256sum -c ./*.sha256
+
+      - name: Build
+        run: |
+          docker run --rm -v "$PWD:/src" -v "$RUNNER_TEMP/libkaihen:/libkaihen:ro" -w /src ounce-devkit \
+            sh -ec '
+              dkp-pacman -U --noconfirm /libkaihen/*.pkg.tar.zst
+              dkp-pacman -Q devkitA64 libounce libkaihen
+              make stage-sd
+            '
+          ls -l dist/switch/ounce-control.nro dist/kaihen/plugins/ounce-control.nso \
+            dist/kaihen/preload/libounce_control_rumble.so
+
+      # Unzips straight to the root of the SD card.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OunceControl-kaiHEN
+          path: dist/
+          if-no-files-found: error

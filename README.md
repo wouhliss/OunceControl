@@ -97,3 +97,11 @@ Use **`L` / `R`** (or touch) to switch tabs, and **`ZL` / `ZR`** to switch betwe
 - **"Plugin Offline" in the app:** Check that `kaihen/plugins/ounce-control.nso` is in the right folder on your SD card, then reload the plugin or reboot `kaiHEN`.
 - **Using 2+ wireless Xbox controllers:** Use Bluetooth LE mode (updated Xbox Series X|S, Elite 2, or One S/X firmware) for the cleanest multi-player connection.
 - **Wired PS5/PS4 3.5 mm headset audio:** Plug the controller into USB first, then plug your headset into the controller's 3.5 mm jack.
+
+---
+
+## Building
+
+Every push to `main` is built with the current Switch 2 devkit and the latest kaiHEN release by the [Build workflow](.github/workflows/build.yml). Open the run and download **`OunceControl-kaiHEN`**: it unzips straight to the root of the SD card.
+
+To publish a release, set `APP_VERSION` in the [`Makefile`](Makefile), commit, then push the matching tag (`v1.0.2` for `1.0.2`). The [Release workflow](.github/workflows/release.yml) refuses a tag that doesn't match.

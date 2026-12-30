@@ -1,0 +1,84 @@
+name: Release
+
+# Push a version tag (e.g. v1.0.2) and the app and plugin are built and published
+# as a GitHub release, so users can install them without a toolchain.
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and publish (e.g. v1.0.2)'
+        required: true
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check tag matches source version
+    runs-on: ubuntu-latest
+    steps:
+      # A manual run must check out the tag, not main.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - run: |
+          expected="v$(sed -n 's/^APP_VERSION *:= *//p' Makefile)"
+          if [ "$TAG" != "$expected" ]; then
+            echo "::error::Tag $TAG does not match APP_VERSION in the Makefile ($expected)"
+            exit 1
+          fi
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref }}
+
+  release:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OunceControl-kaiHEN
+          path: dist
+
+      - name: Package
+        run: |
+          (cd dist && zip -qr ../OunceControl-kaiHEN.zip .)
+          cp dist/switch/ounce-control.nro .
+          sha256sum OunceControl-kaiHEN.zip ounce-control.nro > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: OunceControl ${{ env.TAG }}
+          generate_release_notes: true
+          # v1.2.3-beta.1 and the like are test versions, not the latest release.
+          prerelease: ${{ contains(env.TAG, '-') }}
+          files: |
+            OunceControl-kaiHEN.zip
+            ounce-control.nro
+            SHA256SUMS
+          body: |
+            ${{ contains(env.TAG, '-') && '**Test version.** It may have problems that the latest release does not.' || '' }}
+
+            ## Install
+
+            Needs system version 23.0.1 and the latest kaiHEN. Extract `OunceControl-kaiHEN.zip` to the
+            root of the SD card, start kaiHEN, then open `ounce-control.nro` from hbmenu.
+            The `.nro` alone is only the settings app: controllers need the plugin from the zip.
+
+            Verify your download against `SHA256SUMS`.
